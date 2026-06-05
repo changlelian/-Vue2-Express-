@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>电竞应援小站</title>
+    <link rel="stylesheet" href="https://unpkg.com/element-ui@2.15.14/lib/theme-chalk/index.css">
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <div id="app" v-cloak>
+      <el-container class="shell">
+        <el-header class="topbar">
+          <div class="brand" @click="setView('home')">
+            <span class="brand-mark">ES</span>
+            <div>
+              <strong>电竞应援小站</strong>
+              <small>Support ranking arena</small>
+            </div>
+          </div>
+          <el-menu :default-active="view" mode="horizontal" background-color="transparent" text-color="#d8e1ff" active-text-color="#5eead4" @select="setView">
+            <el-menu-item index="home">选手</el-menu-item>
+            <el-menu-item index="rankings">人气榜</el-menu-item>
+            <el-menu-item index="profile">个人中心</el-menu-item>
+            <el-menu-item v-if="currentUser && currentUser.role === 'admin'" index="admin">管理后台</el-menu-item>
+          </el-menu>
+          <div class="account">
+            <template v-if="currentUser">
+              <el-avatar :size="32">{{ currentUser.nickname.slice(0, 1) }}</el-avatar>
+              <span>{{ currentUser.nickname }}</span>
+              <el-button size="mini" plain @click="logout">退出</el-button>
+            </template>
+            <template v-else>
+              <el-button size="small" type="primary" @click="loginDialog = true">登录</el-button>
+              <el-button size="small" plain @click="registerDialog = true">注册</el-button>
+            </template>
+          </div>
+        </el-header>
+
+        <el-main>
+          <section v-if="view === 'home'" class="view-grid">
+            <aside class="panel spotlight">
+              <div class="spotlight-stage">
+                <span></span>
+                <span></span>
+                <span></span>
+              </div>
+              <p class="eyebrow">Live support arena</p>
+              <h1>为喜欢的选手点亮今日应援</h1>
+              <p>浏览选手、收藏卡片、发布评论，把每一次支持都推上实时人气榜。</p>
+              <div class="hero-actions">
+                <el-button type="primary" icon="el-icon-star-on" @click="setView('rankings')">查看榜单</el-button>
+                <el-button plain icon="el-icon-user" @click="setView('profile')">我的记录</el-button>
+              </div>
+              <div class="metric-row">
+                <div><strong>{{ players.length }}</strong><span>选手参战</span></div>
+                <div><strong>{{ totalSupports }}</strong><span>累计应援</span></div>
+                <div><strong>{{ rankings.length }}</strong><span>实时排名</span></div>
+              </div>
+              <div class="signal-card" v-if="rankings.length">
+                <span>当前领跑</span>
+                <strong>{{ rankings[0].name }}</strong>
+                <em>{{ rankings[0].team }} · {{ rankings[0].total_supports }} 人气</em>
+              </div>
+            </aside>
+            <section class="cards">
+              <div class="cards-head">
+                <div>
+                  <p class="eyebrow">Players</p>
+                  <h2>应援选手</h2>
+                </div>
+                <span>点击卡片操作，今日应援会同步进入榜单</span>
+              </div>
+              <article v-for="player in players" :key="player.id" class="player-card">
+                <div class="player-visual" :style="{ backgroundImage: player.avatar_url ? `url(${player.avatar_url})` : '' }">
+                  <div class="visual-grid"></div>
+                  <b class="team-badge">{{ player.team }}</b>
+                  <span v-if="!player.avatar_url">{{ player.name.slice(0, 1) }}</span>
+                  <small>{{ player.position }}</small>
+                </div>
+                <div class="player-body">
+                  <div class="player-title">
+                    <div>
+                      <h3>{{ player.name }}</h3>
+                      <p>{{ player.team }} · {{ player.position }}</p>
+                    </div>
+                    <el-tag size="mini" effect="dark">{{ player.total_supports }} 人气</el-tag>
+                  </div>
+                  <p class="player-desc">{{ player.description }}</p>
+                  <div class="support-meter">
+                    <i :style="{ width: `${Math.min(100, Number(player.total_supports || 0) * 12 + 12)}%` }"></i>
+                  </div>
+                  <div class="actions">
+                    <el-button type="primary" size="small" icon="el-icon-star-on" @click="support(player)">应援</el-button>
+                    <el-button size="small" icon="el-icon-collection-tag" @click="favorite(player)">收藏</el-button>
+                    <el-button size="small" icon="el-icon-chat-line-round" @click="openDetail(player)">评论</el-button>
+                  </div>
+                </div>
+              </article>
+            </section>
+          </section>
+
+          <section v-if="view === 'rankings'" class="panel table-panel">
+            <div class="section-head">
+              <div>
+                <p class="eyebrow">Ranking</p>
+                <h2>实时人气榜</h2>
+              </div>
+              <el-button icon="el-icon-refresh" @click="loadRankings">刷新</el-button>
+            </div>
+            <el-table :data="rankings" stripe>
+              <el-table-column type="index" label="排名" width="80"></el-table-column>
+              <el-table-column prop="name" label="选手"></el-table-column>
+              <el-table-column prop="team" label="战队"></el-table-column>
+              <el-table-column prop="position" label="位置"></el-table-column>
+              <el-table-column prop="today_supports" label="今日应援"></el-table-column>
+              <el-table-column prop="total_supports" label="累计人气"></el-table-column>
+            </el-table>
+          </section>
+
+          <section v-if="view === 'profile'" class="profile-grid">
+            <div class="panel profile-panel">
+              <div class="section-head">
+                <div>
+                  <p class="eyebrow">My</p>
+                  <h2>我的应援</h2>
+                </div>
+                <el-button size="small" @click="loadProfile">刷新</el-button>
+              </div>
+              <el-empty v-if="!currentUser" description="登录后查看"></el-empty>
+              <el-timeline v-else>
+                <el-timeline-item v-for="item in mySupports" :key="item.id" :timestamp="formatDate(item.created_at)">
+                  {{ item.player_name || (item.player && item.player.name) }} · {{ item.support_date }}
+                </el-timeline-item>
+              </el-timeline>
+            </div>
+            <div class="panel profile-panel">
+              <p class="eyebrow">Favorites</p>
+              <h2>我的收藏</h2>
+              <el-empty v-if="!currentUser" description="登录后查看"></el-empty>
+              <div v-else class="mini-list">
+                <div v-for="item in myFavorites" :key="item.id" class="mini-item">
+                  <span>{{ item.name }}</span>
+                  <el-button size="mini" @click="unfavorite(item)">取消</el-button>
+                </div>
+              </div>
+            </div>
+            <div class="panel profile-panel">
+              <p class="eyebrow">Comments</p>
+              <h2>我的评论</h2>
+              <el-empty v-if="!currentUser" description="登录后查看"></el-empty>
+              <div v-else class="mini-list">
+                <div v-for="item in myComments" :key="item.id" class="mini-item">
+                  <span>{{ item.player_name }}：{{ item.content }}</span>
+                  <el-button size="mini" type="danger" plain @click="deleteComment(item.id)">删除</el-button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section v-if="view === 'admin'" class="admin-grid">
+            <aside class="panel admin-side">
+              <div class="admin-identity">
+                <p class="eyebrow">Admin console</p>
+                <h2>管理后台</h2>
+                <span>选手内容、评论审核与平台数据统一管理</span>
+              </div>
+              <div class="stat-card" v-for="item in statCards" :key="item.label" :class="`tone-${item.tone}`">
+                <i :class="item.icon"></i>
+                <div>
+                  <span>{{ item.label }}</span>
+                  <strong>{{ item.value }}</strong>
+                </div>
+              </div>
+              <div class="admin-shortcuts">
+                <button :class="{ active: adminTab === 'players' }" @click="adminTab = 'players'">
+                  <i class="el-icon-trophy"></i>
+                  <span>选手管理</span>
+                </button>
+                <button :class="{ active: adminTab === 'comments' }" @click="adminTab = 'comments'">
+                  <i class="el-icon-chat-dot-round"></i>
+                  <span>评论审核</span>
+                </button>
+              </div>
+            </aside>
+            <div class="panel admin-workspace">
+              <div class="admin-workspace-head">
+                <div>
+                  <p class="eyebrow">Workspace</p>
+                  <h2>{{ adminTab === 'players' ? '选手管理' : '评论审核' }}</h2>
+                  <span>{{ adminTab === 'players' ? '维护选手资料、头像和审核状态' : '查看评论内容并处理审核状态' }}</span>
+                </div>
+                <el-button icon="el-icon-refresh" @click="loadAdmin">刷新</el-button>
+              </div>
+
+              <div class="admin-charts">
+                <section class="chart-panel chart-panel-wide">
+                  <div class="chart-head">
+                    <div>
+                      <p class="eyebrow">Trend</p>
+                      <h3>近 7 日应援趋势</h3>
+                    </div>
+                    <i class="el-icon-data-line"></i>
+                  </div>
+                  <div class="chart-shell">
+                    <svg class="line-chart" viewBox="0 0 640 220" role="img" aria-label="近 7 日应援趋势">
+                      <line v-for="line in chartGridLines" :key="line" x1="40" x2="620" :y1="line" :y2="line"></line>
+                      <polyline :points="lineChartPolyline"></polyline>
+                      <circle v-for="point in lineChartPoints" :key="point.label" :cx="point.x" :cy="point.y" r="4"></circle>
+                      <text v-for="point in lineChartPoints" :key="`${point.label}-value`" :x="point.x" :y="point.y - 10" class="chart-value">{{ point.value }}</text>
+                      <text v-for="point in lineChartPoints" :key="`${point.label}-label`" :x="point.x" y="205" class="chart-label">{{ point.label }}</text>
+                    </svg>
+                    <span v-if="!chartHasData('supportTrend')" class="chart-empty">暂无应援数据</span>
+                  </div>
+                </section>
+                <section class="chart-panel">
+                  <div class="chart-head">
+                    <div>
+                      <p class="eyebrow">Players</p>
+                      <h3>选手人气 Top 8</h3>
+                    </div>
+                    <i class="el-icon-s-data"></i>
+                  </div>
+                  <div class="chart-shell">
+                    <svg class="bar-chart" viewBox="0 0 520 220" role="img" aria-label="选手人气 Top 8">
+                      <line x1="42" x2="500" y1="178" y2="178"></line>
+                      <g v-for="bar in normalizedPlayerBars" :key="bar.name">
+                        <rect :x="bar.x" :y="bar.y" :width="bar.width" :height="bar.height"></rect>
+                        <text :x="bar.center" :y="bar.y - 8" class="chart-value">{{ bar.value }}</text>
+                        <text :x="bar.center" y="204" class="chart-label">{{ bar.name }}</text>
+                      </g>
+                    </svg>
+                    <span v-if="!chartHasData('playerSupports')" class="chart-empty">暂无人气数据</span>
+                  </div>
+                </section>
+                <section class="chart-panel">
+                  <div class="chart-head">
+                    <div>
+                      <p class="eyebrow">Audit</p>
+                      <h3>评论状态占比</h3>
+                    </div>
+                    <i class="el-icon-pie-chart"></i>
+                  </div>
+                  <div class="chart-shell">
+                    <div class="pie-layout" v-if="chartHasData('commentStatuses')">
+                      <div class="pie-visual" :style="{ background: pieGradient }"></div>
+                      <div class="pie-legend">
+                        <div v-for="item in pieSegments" :key="item.name">
+                          <i :style="{ background: item.color }"></i>
+                          <span>{{ item.name }}</span>
+                          <strong>{{ item.value }}</strong>
+                        </div>
+                      </div>
+                    </div>
+                    <span v-if="!chartHasData('commentStatuses')" class="chart-empty">暂无评论数据</span>
+                  </div>
+                </section>
+              </div>
+
+              <el-tabs v-model="adminTab" class="admin-tabs">
+                <el-tab-pane label="选手管理" name="players">
+                  <div class="admin-toolbar">
+                    <el-input
+                      v-model="adminPlayerKeyword"
+                      prefix-icon="el-icon-search"
+                      clearable
+                      placeholder="搜索姓名、战队、位置或状态">
+                    </el-input>
+                    <el-button type="primary" icon="el-icon-plus" @click="openPlayerForm()">新增选手</el-button>
+                  </div>
+                  <el-table :data="filteredAdminPlayers" stripe>
+                    <el-table-column prop="name" label="姓名" min-width="130"></el-table-column>
+                    <el-table-column prop="team" label="战队" min-width="110"></el-table-column>
+                    <el-table-column prop="position" label="位置" min-width="100"></el-table-column>
+                    <el-table-column label="状态" min-width="110">
+                      <template slot-scope="scope">
+                        <el-tag size="mini" :type="statusType(scope.row.status)">{{ statusText(scope.row.status) }}</el-tag>
+                      </template>
+                    </el-table-column>
+                    <el-table-column prop="total_supports" label="人气" min-width="100"></el-table-column>
+                    <el-table-column label="操作" width="190" fixed="right">
+                      <template slot-scope="scope">
+                        <el-button size="mini" @click="openPlayerForm(scope.row)">编辑</el-button>
+                        <el-button size="mini" type="danger" plain @click="deletePlayer(scope.row)">删除</el-button>
+                      </template>
+                    </el-table-column>
+                  </el-table>
+                </el-tab-pane>
+
+                <el-tab-pane label="评论审核" name="comments">
+                  <div class="admin-toolbar">
+                    <el-input
+                      v-model="adminCommentKeyword"
+                      prefix-icon="el-icon-search"
+                      clearable
+                      placeholder="搜索选手、用户、评论内容或状态">
+                    </el-input>
+                    <el-button icon="el-icon-refresh" @click="loadAdmin">同步评论</el-button>
+                  </div>
+                  <el-table :data="filteredAdminComments" stripe>
+                    <el-table-column prop="player_name" label="选手" min-width="120"></el-table-column>
+                    <el-table-column prop="nickname" label="用户" min-width="120"></el-table-column>
+                    <el-table-column prop="content" label="内容" min-width="260"></el-table-column>
+                    <el-table-column label="状态" width="110">
+                      <template slot-scope="scope">
+                        <el-tag size="mini" :type="statusType(scope.row.status)">{{ statusText(scope.row.status) }}</el-tag>
+                      </template>
+                    </el-table-column>
+                    <el-table-column label="操作" width="230" fixed="right">
+                      <template slot-scope="scope">
+                        <el-button size="mini" @click="setCommentStatus(scope.row, 'approved')">通过</el-button>
+                        <el-button size="mini" @click="setCommentStatus(scope.row, 'hidden')">隐藏</el-button>
+                        <el-button size="mini" type="danger" plain @click="deleteAdminComment(scope.row)">删除</el-button>
+                      </template>
+                    </el-table-column>
+                  </el-table>
+                </el-tab-pane>
+              </el-tabs>
+            </div>
+          </section>
+        </el-main>
+      </el-container>
+
+      <el-dialog title="登录" :visible.sync="loginDialog" width="420px">
+        <el-form :model="loginForm" label-width="70px">
+          <el-form-item label="用户名"><el-input v-model="loginForm.username"></el-input></el-form-item>
+          <el-form-item label="密码"><el-input v-model="loginForm.password" show-password></el-input></el-form-item>
+        </el-form>
+        <span slot="footer">
+          <el-button @click="loginDialog = false">取消</el-button>
+          <el-button type="primary" @click="login">登录</el-button>
+        </span>
+      </el-dialog>
+
+      <el-dialog title="注册" :visible.sync="registerDialog" width="420px">
+        <el-form :model="registerForm" label-width="70px">
+          <el-form-item label="用户名"><el-input v-model="registerForm.username"></el-input></el-form-item>
+          <el-form-item label="昵称"><el-input v-model="registerForm.nickname"></el-input></el-form-item>
+          <el-form-item label="密码"><el-input v-model="registerForm.password" show-password></el-input></el-form-item>
+        </el-form>
+        <span slot="footer">
+          <el-button @click="registerDialog = false">取消</el-button>
+          <el-button type="primary" @click="register">注册</el-button>
+        </span>
+      </el-dialog>
+
+      <el-dialog :title="selectedPlayer ? selectedPlayer.name : '选手详情'" :visible.sync="detailDialog" width="620px">
+        <div v-if="selectedPlayer" class="detail">
+          <div class="detail-hero">
+            <div class="player-visual large" :style="{ backgroundImage: selectedPlayer.avatar_url ? `url(${selectedPlayer.avatar_url})` : '' }">
+              <span v-if="!selectedPlayer.avatar_url">{{ selectedPlayer.name.slice(0, 1) }}</span>
+            </div>
+            <div>
+              <h2>{{ selectedPlayer.name }}</h2>
+              <p>{{ selectedPlayer.team }} · {{ selectedPlayer.position }}</p>
+              <p>{{ selectedPlayer.description }}</p>
+            </div>
+          </div>
+          <el-input v-model="commentText" type="textarea" :rows="3" maxlength="200" show-word-limit></el-input>
+          <div class="dialog-actions"><el-button type="primary" @click="createComment">发布评论</el-button></div>
+          <div class="comment-list">
+            <div v-for="item in comments" :key="item.id" class="comment-item">
+              <strong>{{ item.nickname }}</strong>
+              <span>{{ item.content }}</span>
+            </div>
+          </div>
+        </div>
+      </el-dialog>
+
+      <el-dialog title="选手表单" :visible.sync="playerDialog" width="560px">
+        <el-form :model="playerForm" label-width="80px">
+          <el-form-item label="姓名"><el-input v-model="playerForm.name"></el-input></el-form-item>
+          <el-form-item label="战队"><el-input v-model="playerForm.team"></el-input></el-form-item>
+          <el-form-item label="位置"><el-input v-model="playerForm.position"></el-input></el-form-item>
+          <el-form-item label="头像">
+            <el-input v-model="playerForm.avatar_url" placeholder="/uploads/xxx 或图片地址"></el-input>
+          </el-form-item>
+          <el-form-item label="状态">
+            <el-select v-model="playerForm.status">
+              <el-option label="通过" value="approved"></el-option>
+              <el-option label="待审核" value="pending"></el-option>
+              <el-option label="隐藏" value="hidden"></el-option>
+            </el-select>
+          </el-form-item>
+          <el-form-item label="简介"><el-input v-model="playerForm.description" type="textarea" :rows="3"></el-input></el-form-item>
+        </el-form>
+        <span slot="footer">
+          <el-button @click="playerDialog = false">取消</el-button>
+          <el-button type="primary" @click="savePlayer">保存</el-button>
+        </span>
+      </el-dialog>
+    </div>
+
+    <script src="https://unpkg.com/vue@2.7.16/dist/vue.js"></script>
+    <script src="https://unpkg.com/axios@1.7.9/dist/axios.min.js"></script>
+    <script src="https://unpkg.com/element-ui@2.15.14/lib/index.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>

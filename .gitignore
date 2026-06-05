@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+server/node_modules/
+
+# Runtime and local environment
+.env
+server/.env
+*.log
+server/uploads/
+
+# Excluded by request
+database/
+docs/
+server/src/services/
+
+# Local helper scripts for generated docs/video
+scripts/
+
+# Keep only README screenshots with stable names
+screenshots/*
+!screenshots/home.png
+!screenshots/rankings.png
+!screenshots/admin-dashboard.png
+!screenshots/player-manage.png
+!screenshots/comment-audit.png
